@@ -95,7 +95,7 @@ fn links_outside(wb: &Workbook, sheet: usize, target: &str) -> bool {
 
 /// Sheet protection locks drawing objects, notes and comments included (there is no
 /// `edit_objects` allowance on `SheetProtection` yet).
-fn check_notes_unlocked(s: &Session, sheet: usize) -> Result<()> {
+pub(in crate::cmd) fn check_notes_unlocked(s: &Session, sheet: usize) -> Result<()> {
     if s.doc()?.wb.sheet(sheet).is_some_and(|sh| sh.is_protected()) {
         return Err(EngineError::Other(PROTECTED.into()));
     }
@@ -114,6 +114,9 @@ pub(super) fn comment(s: &mut Session, p: &Json, threaded: bool) -> Result<Json>
         // Writing a note on a cell that has one edits it, as Excel's Edit Note does: the box, the
         // replies, the dates and who wrote it stay. A note replaces a comment and vice versa.
         if let Some(c) = comments.get_mut(&at).filter(|c| c.threaded == threaded) {
+            if c.text != text || named.as_ref().is_some_and(|author| author != &c.author) {
+                c.preserved_note_text = None;
+            }
             c.text = text.clone();
             if let Some(author) = named.clone() {
                 c.author = author;
@@ -131,6 +134,7 @@ pub(super) fn comment(s: &mut Session, p: &Json, threaded: bool) -> Result<Json>
                 visible: false,
                 dates: vec![],
                 note_box: None,
+                preserved_note_text: None,
             },
         );
         Ok(json!({"cell": at.a1()}))
@@ -146,6 +150,7 @@ pub(super) fn reply_comment(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let c = cx.sheet_mut(sheet)?.comments.get_mut(&at).ok_or_else(|| EngineError::Other("There's no comment in this cell.".into()))?;
         c.replies.push((author.clone(), text.clone()));
+        c.preserved_note_text = None;
         Ok(Json::Null)
     })
 }
